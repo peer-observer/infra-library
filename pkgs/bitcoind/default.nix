@@ -18,17 +18,22 @@
   # candidate testers. This is useful when wanting to avoid detection
   # of the honey pot nodes.
   #
-  # Unset while the commit below is a release: the patched version would
-  # only restate the one the release already carries. Set both again when
-  # tracking something ahead of a release (master, or a 32.x tip between
-  # releases), where the real version would give the nodes away.
-  fakeVersionMajor ? null,
-  fakeVersionMinor ? null,
+  # Set to the latest release while the commit below is from master, where
+  # the real version (vXX.99) would give the nodes away. Set both to null
+  # when the commit below is a release: the patched version would only
+  # restate the one the release already carries.
+  fakeVersionMajor ? "32",
+  fakeVersionMinor ? "1",
   # optional args specifiying which commit, branch and repo to use
+  #
+  # While these point at bitcoin/bitcoin master, ./update.sh keeps gitCommit
+  # and the fake version above up to date: it's run on a schedule by
+  # .github/workflows/update-bitcoind.yaml, which opens a pull request with
+  # the result. Pointing them anywhere else pauses that.
   gitURL ? "https://github.com/bitcoin/bitcoin.git",
-  gitBranch ? "32.x",
-  # https://github.com/bitcoin/bitcoin/commit/465dde277447e2f11e01bea09d2a094d7fb6ef45
-  gitCommit ? "465dde277447e2f11e01bea09d2a094d7fb6ef45", # v32.0 (release)
+  gitBranch ? "master",
+  # https://github.com/bitcoin/bitcoin/commit/0bc1e88dd332476e143eaee3c74911f4ce91f0a1
+  gitCommit ? "0bc1e88dd332476e143eaee3c74911f4ce91f0a1", # master on 2026-12-03
   sanitizersAddressUndefined ? false,
   sanitizersThread ? false,
   # by default, symlink the bitcoin-node binary into the location of
