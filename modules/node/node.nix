@@ -657,7 +657,15 @@ in
         };
         log = {
           enable = config.peer-observer.node.peer-observer.extractors.logs.enable;
-          debugLog = "/var/lib/bitcoind-mainnet/debug.log";
+          # bitcoind writes its debug.log into the chain's subdir of the
+          # data dir ("" for mainnet, "signet/" for signet, ...), and the data
+          # dir itself can be changed with bitcoind.dataDir. The log-extractor
+          # follows this path with `tail -F`, which patiently waits for a file
+          # that never shows up, so a wrong path here doesn't fail anything:
+          # the extractor just stays silent.
+          debugLog = "${config.services.bitcoind.mainnet.dataDir}/${
+            CONSTANTS.BITCOIND_DATADIR_SUBDIR_BY_CHAIN."${config.peer-observer.node.bitcoind.chain}"
+          }debug.log";
         };
         ipc = {
           enable = config.peer-observer.node.peer-observer.extractors.ipc.enable;
