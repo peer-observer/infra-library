@@ -287,6 +287,11 @@ pkgs.testers.runNixOSTest {
       print(execstart)
       assert_log("tail -F", execstart)
       assert "tail -f " not in execstart, "fifo pipe still uses inode-following `tail -f`"
+      # `tail -F` waits forever for a file that doesn't exist, so following the
+      # wrong path keeps both log-extractor units active while no log line ever
+      # reaches the extractor. node1 is on regtest: the path has to include the
+      # chain's subdir (see issue #126).
+      assert_log(f"tail -F {debug_log} >", execstart)
 
       print("waiting for bitcoind's debug.log to exist on node1")
       node1.wait_until_succeeds(f"test -f {debug_log}", timeout=60)
