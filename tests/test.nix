@@ -53,6 +53,7 @@ pkgs.testers.runNixOSTest {
       "node2": "${infraConfig.nodes.node2.wireguard.ip}",
     }
     FULL_ACCESS = "http://127.0.0.1:${toString CONSTANTS.NGINX_INTERNAL_FULL_ACCESS_PORT}"
+    WEBSOCAT = "${pkgs.websocat}/bin/websocat"
     JQ = "${pkgs.jq}/bin/jq"
 
     def http_code(machine, url, extra_args=""):
@@ -772,6 +773,45 @@ pkgs.testers.runNixOSTest {
       count = output.count("addr connectivity check")
       assert count == 1, f"expected one addr connectivity check badge, found {count}"
 
+    def check_websocket_tool():
+      """The websocket tool on each node, reached the way the browser pages
+      reach it: through web1's FULL_ACCESS frontend, which proxies to the
+      node over wireguard."""
+
+      print("checking the FULL_ACCESS frontend serves the websocket tool pages")
+      output = web1.succeed(f"curl -s {FULL_ACCESS}/websocket/")
+      assert_log("peer-observer websocket tools", output)
+
+      print("checking websockets.json lists the websocket of every node")
+      output = web1.succeed(f"curl -sf {FULL_ACCESS}/websocket/websockets.json")
+      print(f"websockets.json: {output}")
+      websockets = json.loads(output)
+      assert websockets == {"node1": "/websocket/node1/", "node2": "/websocket/node2/"}, \
+        f"unexpected websockets.json: {websockets}"
+
+      ws_base = FULL_ACCESS.replace("http://", "ws://")
+      for name, path in websockets.items():
+        # The tool sends nothing until a client subscribes. The rpc-extractor
+        # publishes every 10s, so an RPC subscription gets an event soon.
+        # -n keeps the connection open after the subscription is sent, and
+        # websocat exits after the first message it receives.
+        print(f"subscribing to RPC events on {name}'s websocket")
+        subscription = json.dumps({"rpc": True})
+        command = f"echo '{subscription}' | timeout 60 {WEBSOCAT} -n -B 16777216 --max-messages-rev 1 {ws_base}{path}"
+        output = web1.succeed(command)
+        print(f"{command}: {output[:500]}")
+        event = json.loads(output)
+        assert list(event.keys()) == ["RpcExtractor"], \
+          f"expected only RpcExtractor events, got {list(event.keys())}"
+
+      print("checking a client that subscribes to nothing gets nothing")
+      # timeout exits with 124 when websocat is still waiting for a message
+      command = (
+        f"if echo '{{}}' | timeout 25 {WEBSOCAT} -n --max-messages-rev 1 {ws_base}/websocket/node1/; "
+        "then exit 1; else test $? -eq 124; fi"
+      )
+      web1.succeed(command)
+
     start_all()
 
     check_for_wireguard()
@@ -882,6 +922,8 @@ pkgs.testers.runNixOSTest {
 
     check_peer_observer_metrics_tool()
 
+    check_websocket_tool()
+
     check_fork_observer()
 
     check_prometheus_scrape_config()
@@ -896,6 +938,5 @@ pkgs.testers.runNixOSTest {
     check_bitcoind_no_restart_on_crash()
 
     # TODO: check web1 paths existing and reachable
-    # TODO: check websockets tool
   '';
 }
