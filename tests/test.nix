@@ -48,6 +48,18 @@ pkgs.testers.runNixOSTest {
       assert result
 
     BITCOIN_CLI = "${pkgs.bitcoind}/bin/bitcoin-cli -rpcport=${toString CONSTANTS.BITCOIND_RPC_PORT} -datadir=/var/lib/bitcoind-mainnet/regtest"
+    NODE_WIREGUARD_IPS = {
+      "node1": "${infraConfig.nodes.node1.wireguard.ip}",
+      "node2": "${infraConfig.nodes.node2.wireguard.ip}",
+    }
+    FULL_ACCESS = "http://127.0.0.1:${toString CONSTANTS.NGINX_INTERNAL_FULL_ACCESS_PORT}"
+    JQ = "${pkgs.jq}/bin/jq"
+
+    def http_code(machine, url, extra_args=""):
+      command = f"curl -s -o /dev/null -w '%{{http_code}}' --max-time 10 {extra_args} {url}"
+      code = machine.succeed(command).strip()
+      print(f"{command}: {code}")
+      return code
 
     def check_bitcoind_rpc_connectivity():
       print("check that the Bitcoin RPC port is NOT reachable")
@@ -162,11 +174,11 @@ pkgs.testers.runNixOSTest {
       node2.succeed("touch ${CONSTANTS.DEBUG_LOGS_DIR}/fake-log.debug.gz")
 
       print("check that web1 can access the exposed webserver paths on the nodes")
-      for node in ["${infraConfig.nodes.node1.wireguard.ip}", "${infraConfig.nodes.node2.wireguard.ip}"]:
+      for name, node in NODE_WIREGUARD_IPS.items():
         web1.wait_for_open_port(${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}, addr=node, timeout=10);
         paths = ${builtins.toJSON CONSTANTS.NODE_TO_WEBSERVER_PATHS}
         for path in paths:
-          print(f"checking path={path} on node={node}")
+          print(f"checking path={path} on node={name} ({node})")
           extra_args = ""
           if path == "${CONSTANTS.NODE_TO_WEBSERVER_PATH_PEER_OBSERVER_WEBSOCKET_TOOL}":
             extra_args = "-H 'Connection: upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Key: peerobservertest' -H 'Sec-WebSocket-Version: 13'"
@@ -180,6 +192,9 @@ pkgs.testers.runNixOSTest {
             case "${CONSTANTS.NODE_TO_WEBSERVER_PATH_BITCOIND_RPC}":
               # Bitcoin Core RPC doesn't like HEAD requests, but that's fine as it means: Bitcoin Core is reachable
               assert_log("HTTP/1.1 405 Method Not Allowed", output)
+            case "${CONSTANTS.NODE_TO_WEBSERVER_PATH_PEER_OBSERVER_ADDRESSCONNECTIVITY_TOOL}" if name == "node2":
+              # node2 has addrLookup turned off, so there's nothing to proxy to
+              assert_log("HTTP/1.1 404 Not Found", output)
             case _:
               assert_log("HTTP/1.1 200 OK", output)
 
@@ -725,6 +740,38 @@ pkgs.testers.runNixOSTest {
       node2.fail(f"systemctl cat {unit}")
       assert json.loads(node2.succeed(BITCOIN_CLI + " listbanned")) == []
 
+    def check_addr_lookup():
+      """node1 has peer-observer.addrLookup on, node2 has it off. What the
+      tool's metrics contain depends on which addr messages the nodes happen to
+      see, so this checks that it runs, is exposed and gets scraped."""
+      unit = "peer-observer-tool-addr-connectivity-check.service"
+      port = ${toString CONSTANTS.PEER_OBSERVER_TOOL_ADDRCONNECTIVITY_PORT}
+      path = "${CONSTANTS.NODE_TO_WEBSERVER_PATH_PEER_OBSERVER_ADDRESSCONNECTIVITY_TOOL}"
+
+      print("checking the addr-connectivity tool runs on node1 but not on node2")
+      node1.wait_for_unit(unit)
+      node1.wait_for_open_port(port)
+      node2.fail(f"systemctl cat {unit}")
+      node2.wait_for_closed_port(port, timeout=10)
+
+      print("checking web1 can fetch node1's addr-connectivity metrics, and node2 has none to offer")
+      port_to_web = ${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}
+      assert http_code(web1, f"http://{NODE_WIREGUARD_IPS['node1']}:{port_to_web}{path}") == "200"
+      assert http_code(web1, f"http://{NODE_WIREGUARD_IPS['node2']}:{port_to_web}{path}") == "404"
+
+      print("checking Prometheus scrapes the addr-connectivity tool on node1 only, and successfully")
+      targets = (
+        "curl -sf 'http://127.0.0.1:9090/api/v1/targets?state=active' | "
+        + JQ + " -e '[.data.activeTargets[] | select(.labels.job == \"peer-observer-addr-connectivity\")]"
+        + " | length == 1 and .[0].labels.host == \"node1\" and .[0].health == \"up\"'"
+      )
+      web1.wait_until_succeeds(targets, timeout=120)
+
+      print("checking the index page has the addr connectivity badge for node1 only")
+      output = web1.succeed(f"curl -s {FULL_ACCESS}/")
+      count = output.count("addr connectivity check")
+      assert count == 1, f"expected one addr connectivity check badge, found {count}"
+
     start_all()
 
     check_for_wireguard()
@@ -839,6 +886,8 @@ pkgs.testers.runNixOSTest {
 
     check_prometheus_scrape_config()
 
+    check_addr_lookup()
+
     check_grafana_image_renderer()
 
     check_debug_log_rotation()
@@ -846,7 +895,6 @@ pkgs.testers.runNixOSTest {
     # Runs last: it kills bitcoind on node1 to assert it is not auto-restarted.
     check_bitcoind_no_restart_on_crash()
 
-    # TODO: test addrLookup
     # TODO: check web1 paths existing and reachable
     # TODO: check websockets tool
   '';
