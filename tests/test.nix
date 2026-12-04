@@ -47,6 +47,8 @@ pkgs.testers.runNixOSTest {
         print(f"ASSERT: expected is {"" if negated else "not "}in output!")
       assert result
 
+    BITCOIN_CLI = "${pkgs.bitcoind}/bin/bitcoin-cli -rpcport=${toString CONSTANTS.BITCOIND_RPC_PORT} -datadir=/var/lib/bitcoind-mainnet/regtest"
+
     def check_bitcoind_rpc_connectivity():
       print("check that the Bitcoin RPC port is NOT reachable")
       node1.wait_for_closed_port(${toString CONSTANTS.BITCOIND_RPC_PORT}, addr="node1", timeout=10)
@@ -129,7 +131,7 @@ pkgs.testers.runNixOSTest {
       assert_log("addrman-observer", output)
 
     def wait_until_nodes_connected():
-      bitcoin_cli = "${pkgs.bitcoind}/bin/bitcoin-cli -rpcport=${toString CONSTANTS.BITCOIND_RPC_PORT} -datadir=/var/lib/bitcoind-mainnet/regtest"
+      bitcoin_cli = BITCOIN_CLI
       print("wait until the two nodes are connected")
       command = bitcoin_cli + " getpeerinfo | jq 'select(. | length >= 1) // error(\"Array length is not >= 1\")'"
       node2.wait_until_succeeds(command, 70)
@@ -268,7 +270,7 @@ pkgs.testers.runNixOSTest {
       staging = "/var/lib/bitcoind-mainnet/regtest"
       served = "${CONSTANTS.DEBUG_LOGS_DIR}"
       debug_log = f"{staging}/debug.log"
-      bitcoin_cli = "${pkgs.bitcoind}/bin/bitcoin-cli -rpcport=${toString CONSTANTS.BITCOIND_RPC_PORT} -datadir=/var/lib/bitcoind-mainnet/regtest"
+      bitcoin_cli = BITCOIN_CLI
       gzip = "${pkgs.gzip}/bin/gzip"
       zcat = "${pkgs.gzip}/bin/zcat"
       # Mining forces bitcoind to emit log lines (so debug.log has content and
@@ -690,6 +692,39 @@ pkgs.testers.runNixOSTest {
       assert_log("UBSAN_OPTIONS=", output, negated=True)
       assert_log("TSAN_OPTIONS=", output, negated=True)
 
+    def check_banlist_script():
+      """node1 has a banlistScript, which a oneshot unit runs against bitcoind
+      once it's up, with an RPC user that may only touch the banlist. node2
+      has none."""
+      unit = "bitcoind-banlist.service"
+
+      print(f"waiting for {unit} on node1 to have run")
+      node1.wait_until_succeeds(
+        f"test $(systemctl show {unit} --property=ExecMainExitTimestampMonotonic --value) -gt 0",
+        timeout=180,
+      )
+      journal = node1.succeed(f"journalctl -u {unit} -o cat --no-pager")
+      print(journal)
+      result = node1.succeed(f"systemctl show {unit} --property=Result --value").strip()
+      assert result == "success", f"{unit} failed: Result={result}"
+      assert_log("Done", journal)
+
+      print("checking the subnets from node1's banlistScript are banned")
+      # the subnets of the banlistScript in test-infra.nix
+      expected = ["162.218.65.0/24", "209.222.252.0/24", "91.198.115.0/24", "2604:d500:4:1::/64"]
+      banned = [entry["address"] for entry in json.loads(node1.succeed(BITCOIN_CLI + " listbanned"))]
+      print(f"banned on node1: {banned}")
+      assert sorted(banned) == sorted(expected), f"expected {expected} to be banned, got {banned}"
+
+      print("checking the ban RPC user can only use the banlist RPCs")
+      ban_cli = "${pkgs.bitcoind}/bin/bitcoin-cli -rpcport=${toString CONSTANTS.BITCOIND_RPC_PORT} -rpcuser=ban -rpcpassword=${CONSTANTS.BANLIST_RPC_PASSWORD}"
+      node1.succeed(ban_cli + " listbanned")
+      node1.fail(ban_cli + " getblockcount")
+
+      print("checking node2 has no banlist unit and nothing banned")
+      node2.fail(f"systemctl cat {unit}")
+      assert json.loads(node2.succeed(BITCOIN_CLI + " listbanned")) == []
+
     start_all()
 
     check_for_wireguard()
@@ -796,6 +831,8 @@ pkgs.testers.runNixOSTest {
 
     check_bitcoind_rpc_connectivity()
 
+    check_banlist_script()
+
     check_peer_observer_metrics_tool()
 
     check_fork_observer()
@@ -812,6 +849,5 @@ pkgs.testers.runNixOSTest {
     # TODO: test addrLookup
     # TODO: check web1 paths existing and reachable
     # TODO: check websockets tool
-    # TODO: check banlist script successful
   '';
 }
