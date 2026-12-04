@@ -149,7 +149,8 @@ in
           addnode=node1:18444
         '';
       };
-      peer-observer.addrLookup = true;
+      # node1 has it on, so the test can tell the two apart.
+      peer-observer.addrLookup = false;
       extraConfig = (testOnlySSHHostKeyExtraConfig "node2") // {
         # extra memory needed for peer-observer extractor huge-msg table
         virtualisation.memorySize = 3072;
