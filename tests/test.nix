@@ -53,6 +53,7 @@ pkgs.testers.runNixOSTest {
       "node2": "${infraConfig.nodes.node2.wireguard.ip}",
     }
     FULL_ACCESS = "http://127.0.0.1:${toString CONSTANTS.NGINX_INTERNAL_FULL_ACCESS_PORT}"
+    LIMITED_ACCESS = "http://127.0.0.1:${toString CONSTANTS.NGINX_INTERNAL_LIMITED_ACCESS_PORT}"
     WEBSOCAT = "${pkgs.websocat}/bin/websocat"
     JQ = "${pkgs.jq}/bin/jq"
 
@@ -198,6 +199,10 @@ pkgs.testers.runNixOSTest {
               assert_log("HTTP/1.1 404 Not Found", output)
             case _:
               assert_log("HTTP/1.1 200 OK", output)
+
+      print("check that the node-to-webserver interface only listens on the wireguard IP")
+      # node2 has no wireguard tunnel to node1, only the LAN between them
+      node2.fail("curl -s --max-time 5 http://node1:${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}${CONSTANTS.NODE_TO_WEBSERVER_PATH_DEBUG_LOGS}")
 
     def check_samply_continuous_profiling():
       print("waiting for bitcoind-profiling.service on node1")
@@ -812,6 +817,67 @@ pkgs.testers.runNixOSTest {
       )
       web1.succeed(command)
 
+    def check_web_paths():
+      """Walks the paths web1 serves. FULL_ACCESS has to serve all of them.
+      LIMITED_ACCESS, which the public virtual host serves by default, may
+      only serve the index page and fork-observer: anything else there would
+      give the nodes away."""
+
+      full_paths = {
+        "/": "200",
+        "/forks": "302",
+        "/forks/": "200",
+        "/monitoring/api/health": "200",
+        "/addrman": "302",
+        "/addrman/": "200",
+        "/debug-logs": "302",
+        "/debug-logs/": "200",
+        "/addrman-snapshots": "302",
+        "/addrman-snapshots/": "200",
+        "/peerinfo-snapshots": "302",
+        "/peerinfo-snapshots/": "200",
+        "/websocket": "302",
+        "/websocket/": "200",
+        "/websocket/websockets.json": "200",
+        # only node1 runs archivers and samply
+        "/peer-observer-archives/node1/": "200",
+        "/peer-observer-archives/node2/": "404",
+        "/samply-profiling/node1/": "200",
+        "/samply-profiling/node2/": "404",
+      }
+      for node in NODE_WIREGUARD_IPS:
+        for prefix in ["debug-logs", "addrman-snapshots", "peers-dat-snapshots", "peerinfo-snapshots"]:
+          full_paths[f"/{prefix}/{node}/"] = "200"
+
+      print("checking the paths on the FULL_ACCESS frontend")
+      for path, expected in full_paths.items():
+        code = http_code(web1, f"{FULL_ACCESS}{path}")
+        assert code == expected, f"FULL_ACCESS {path}: expected {expected}, got {code}"
+
+      limited_paths = {"/": "200", "/forks": "301", "/forks/": "200"}
+      public = "http://127.0.0.1"
+      public_args = "-H 'Host: ${infraConfig.webservers.web1.domain}'"
+      for base, extra_args in [(LIMITED_ACCESS, ""), (public, public_args)]:
+        print(f"checking the paths on {base} {extra_args}")
+        for path in set(full_paths) | set(limited_paths):
+          expected = limited_paths.get(path, "404")
+          code = http_code(web1, f"{base}{path}", extra_args)
+          assert code == expected, f"{base} {path}: expected {expected}, got {code}"
+
+      print("checking which notice each index page carries")
+      output = web1.succeed(f"curl -s {FULL_ACCESS}/")
+      assert_log("fullAccessNotice", output)
+      assert_log("limitedAccessNotice", output, negated=True)
+      for base, extra_args in [(LIMITED_ACCESS, ""), (public, public_args)]:
+        output = web1.succeed(f"curl -s {extra_args} {base}/")
+        assert_log("limitedAccessNotice", output)
+        assert_log("fullAccessNotice", output, negated=True)
+
+      print("checking the internal frontends aren't reachable from other machines")
+      for port in [${toString CONSTANTS.NGINX_INTERNAL_FULL_ACCESS_PORT}, ${toString CONSTANTS.NGINX_INTERNAL_LIMITED_ACCESS_PORT}]:
+        for addr in ["web1", "${infraConfig.webservers.web1.wireguard.ip}"]:
+          node1.fail(f"curl -s --max-time 5 http://{addr}:{port}/")
+
     start_all()
 
     check_for_wireguard()
@@ -932,11 +998,11 @@ pkgs.testers.runNixOSTest {
 
     check_grafana_image_renderer()
 
+    check_web_paths()
+
     check_debug_log_rotation()
 
     # Runs last: it kills bitcoind on node1 to assert it is not auto-restarted.
     check_bitcoind_no_restart_on_crash()
-
-    # TODO: check web1 paths existing and reachable
   '';
 }
