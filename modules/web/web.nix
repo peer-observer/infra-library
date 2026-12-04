@@ -433,8 +433,9 @@ in
         };
 
         # Users can and should overwrite this, if they want to e.g. put FULL_ACCESS
-        # behind authentification.
-        "${config.peer-observer.web.domain}" = lib.mkDefault {
+        # behind authentification. Each part is a default on its own, so that
+        # e.g. turning off ACME doesn't also drop the proxy.
+        "${config.peer-observer.web.domain}" = {
           enableACME = lib.mkDefault true;
           forceSSL = lib.mkDefault true;
           locations = lib.mkDefault {
