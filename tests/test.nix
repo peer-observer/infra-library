@@ -714,9 +714,9 @@ pkgs.testers.runNixOSTest {
       assert_log("TSAN_OPTIONS=", output, negated=True)
 
     def check_banlist_script():
-      """node1 has a banlistScript, which a oneshot unit runs against bitcoind
-      once it's up, with an RPC user that may only touch the banlist. node2
-      has none."""
+      """node1 has a banlistScript, which a unit runs against bitcoind once
+      it's up, with an RPC user that may only touch the banlist. node2 has
+      none."""
       unit = "bitcoind-banlist.service"
 
       print(f"waiting for {unit} on node1 to have run")
