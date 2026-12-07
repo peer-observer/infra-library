@@ -719,13 +719,13 @@ in
           script = ''
             set -e
             shopt -s expand_aliases
+            # -rpcwait retries until the RPC server is up and out of warmup
+            # (e.g. "Loading block index…", which can take minutes on mainnet).
             alias bitcoin-cli="${
               config.services.bitcoind."mainnet".package
-            }/bin/bitcoin-cli -rpcuser=$RPC_BAN_USER -rpcpassword=$RPC_BAN_PW"
+            }/bin/bitcoin-cli -rpcwait -rpcuser=$RPC_BAN_USER -rpcpassword=$RPC_BAN_PW"
             echo "Banlist script started"
             echo "Waiting for bitcoind to come online"
-            sleep 30
-
 
             echo "Currently banned IPs/Subnets:"
             bitcoin-cli listbanned
@@ -745,7 +745,9 @@ in
             echo "Done"
           '';
           serviceConfig = {
-            Type = "oneshot";
+            # Not oneshot: waiting for bitcoind's warmup would otherwise hold up
+            # boot and deploys.
+            Type = "exec";
             Environment = "RPC_BAN_USER=ban RPC_BAN_PW=${CONSTANTS.BANLIST_RPC_PASSWORD}";
           };
         };
