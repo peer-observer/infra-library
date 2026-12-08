@@ -33,19 +33,19 @@ let
   # the prefix of every archive file the instance writes.
   archiverName = suffix: "${archiverCfg.baseName}-${config.peer-observer.base.name}${suffix}";
 
-  # Every event category, so that the low-data archiver is a full archive rather
-  # than a subset. The archiver records everything only when no category is
-  # selected at all, which --low-data cannot do, as it requires an explicit
-  # "messages".
-  allArchiverEvents = [
+  # The categories the low-data archiver records. It needs an explicit list, as
+  # --low-data requires "messages" to be selected.
+  #
+  # The rpc-, log- and ipc-extractor events are left out. --low-data only strips
+  # transactions from P2P messages, so they'd be archived in full, and the
+  # rpc-extractor alone publishes the full getpeerinfo every 10s and the full
+  # getrawaddrman every 2 minutes. The full archiver still has them.
+  lowDataArchiverEvents = [
     "messages"
     "connections"
     "mempool"
     "validation"
-    "rpc"
     "p2p-extractor"
-    "log-extractor"
-    "ipc-extractor"
   ];
 
   # The predefined archiver variants that are turned on, as
@@ -61,7 +61,7 @@ let
       suffix = "-low-data";
       cfg = archiverCfg.lowData;
       extra = {
-        events = allArchiverEvents;
+        events = lowDataArchiverEvents;
         lowData = true;
       };
     }
@@ -302,9 +302,11 @@ in
 
           lowData = {
             enable = lib.mkEnableOption ''
-              an archiver recording every event, but without raw transaction
-              data. Transactions keep their txid and wtxid, blocks keep only
-              their header. Writes files suffixed '-low-data'
+              an archiver recording the P2P, mempool and validation events and
+              the p2p-extractor's, but not the rpc-, log- or ipc-extractor's,
+              and without raw transaction data. Transactions keep their txid
+              and wtxid, blocks keep only their header. Writes files suffixed
+              '-low-data'
             '';
 
             compressionLevel = mkOption {

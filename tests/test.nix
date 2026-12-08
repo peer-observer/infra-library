@@ -963,6 +963,19 @@ pkgs.testers.runNixOSTest {
         "journalctl -u peer-observer-tool-archiver-infra-test-node1-low-data.service --no-pager "
         "| grep -F 'archiving in low-data mode: true'"
     )
+    # the low-data archiver keeps the P2P and mempool data, but not the rpc-,
+    # log- and ipc-extractor events, which it would archive in full
+    for line in [
+        "P2P messages: +true",
+        "mempool events: +true",
+        "rpc events: +false",
+        "log_extractor events: +false",
+        "ipc_extractor events: +false",
+    ]:
+        node1.succeed(
+            "journalctl -u peer-observer-tool-archiver-infra-test-node1-low-data.service --no-pager "
+            f"| grep -E 'archiving {line}'"
+        )
     node1.succeed(
         "journalctl -u peer-observer-tool-archiver-infra-test-node1-addr-relay.service --no-pager "
         "| grep -E 'archiving addr-relay messages: +true'"
