@@ -777,7 +777,10 @@ in
             # depend on the node's timezone.
             DATE=$(date -u +%Y%m%dT%H%M%SZ)
             SNAPSHOT="${CONSTANTS.ADDRMAN_SNAPSHOTS_DIR}/addrman-$DATE-${config.peer-observer.base.name}.json.zst"
-            bitcoin-cli getrawaddrman | ${pkgs.zstd}/bin/zstd -19 -o "$SNAPSHOT"
+            # -f: a second run within the same second (e.g. a manual start
+            # racing the timer) gets the same name. It replaces the other
+            # snapshot instead of failing, as zstd refuses to overwrite.
+            bitcoin-cli getrawaddrman | ${pkgs.zstd}/bin/zstd -19 -f -o "$SNAPSHOT"
             find ${CONSTANTS.ADDRMAN_SNAPSHOTS_DIR} -name "addrman-*.json.zst" \
               -mtime +${toString config.peer-observer.node.bitcoind.addrmanSnapshots.snapshotsToKeep} \
               -delete
@@ -819,7 +822,8 @@ in
             # instead of inheriting peers.dat's restrictive 0600 mode, which
             # would stop nginx from serving it. The open fd also gives us a
             # consistent point-in-time read even if bitcoind rewrites the file.
-            ${pkgs.zstd}/bin/zstd -19 -o "$SNAPSHOT" < "$PEERS_DAT"
+            # -f: see the addrman snapshot above.
+            ${pkgs.zstd}/bin/zstd -19 -f -o "$SNAPSHOT" < "$PEERS_DAT"
             # Keep the newest snapshots, delete the rest. Pruning by count
             # rather than by age keeps the retention independent of
             # `onCalendar`, which decides how fast they pile up.
@@ -862,7 +866,8 @@ in
             # depend on the node's timezone.
             DATE=$(date -u +%Y%m%dT%H%M%SZ)
             SNAPSHOT="${CONSTANTS.PEERINFO_SNAPSHOTS_DIR}/peerinfo-$DATE-${config.peer-observer.base.name}.json.zst"
-            bitcoin-cli getpeerinfo | ${pkgs.zstd}/bin/zstd -19 -o "$SNAPSHOT"
+            # -f: see the addrman snapshot above.
+            bitcoin-cli getpeerinfo | ${pkgs.zstd}/bin/zstd -19 -f -o "$SNAPSHOT"
             # Keep the newest snapshots, delete the rest. Pruning by count
             # rather than by age keeps the retention independent of
             # `onCalendar`, which decides how fast they pile up.
