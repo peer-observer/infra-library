@@ -541,7 +541,7 @@ in
         ${optionalString config.peer-observer.node.bitcoind.net.useI2P ''
           debug=i2p
           i2pacceptincoming=1
-          i2psam=${config.services.i2pd.proto.sam.address}:${toString config.services.i2pd.proto.sam.port}
+          i2psam=${config.services.i2pd.settings.sam.address}:${toString config.services.i2pd.settings.sam.port}
         ''}
         ${optionalString config.peer-observer.node.bitcoind.net.useCJDNS ''
           cjdnsreachable=1
@@ -599,7 +599,20 @@ in
 
     services.i2pd = {
       enable = config.peer-observer.node.bitcoind.net.useI2P;
-      proto.sam.enable = true;
+      settings = {
+        sam = {
+          enabled = true;
+          address = "127.0.0.1";
+          port = 7656;
+        };
+        # on by default since NixOS 26.11, but not needed by bitcoind
+        http.enabled = false;
+        httpproxy.enabled = false;
+        socksproxy.enabled = false;
+        # NixOS set these to false before 26.11, i2pd defaults to true
+        ntcp2.published = false;
+        ssu2.published = false;
+      };
     };
 
     services.cjdns = {
