@@ -2,7 +2,7 @@
   description = "A NixOS flake defining peer-observer infrastructure definition.";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.11";
     peer-observer-infra-library = {
       url = "github:peer-observer/infra-library";
       inputs.nixpkgs.follows = "nixpkgs";

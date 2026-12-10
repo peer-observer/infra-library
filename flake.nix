@@ -2,7 +2,7 @@
   description = "A NixOS flake providing library functionality for running peer-observer instances.";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-26.11";
     b10c-nix = {
       url = "github:0xb10c/nix";
       inputs.nixpkgs.follows = "nixpkgs";
