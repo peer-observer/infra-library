@@ -62,9 +62,6 @@ let
     name: host:
     (lib.nameValuePair ("/debug-logs/${name}/") ({
       proxyPass = "http://${host.wireguard.ip}:${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}${CONSTANTS.NODE_TO_WEBSERVER_PATH_DEBUG_LOGS}";
-      extraConfig = ''
-        limit_rate 500k; # kB/s
-      '';
     }));
 
   # Only nodes with addrman snapshots enabled expose the snapshots endpoint.
@@ -72,9 +69,6 @@ let
     name: host:
     (lib.nameValuePair ("/addrman-snapshots/${name}/") ({
       proxyPass = "http://${host.wireguard.ip}:${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}${CONSTANTS.NODE_TO_WEBSERVER_PATH_ADDRMAN_SNAPSHOTS}";
-      extraConfig = ''
-        limit_rate 500k; # kB/s
-      '';
     }));
 
   # Only nodes with peers.dat snapshots enabled expose the snapshots endpoint.
@@ -82,9 +76,6 @@ let
     name: host:
     (lib.nameValuePair ("/peers-dat-snapshots/${name}/") ({
       proxyPass = "http://${host.wireguard.ip}:${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}${CONSTANTS.NODE_TO_WEBSERVER_PATH_PEERS_DAT_SNAPSHOTS}";
-      extraConfig = ''
-        limit_rate 500k; # kB/s
-      '';
     }));
 
   # Only nodes with getpeerinfo snapshots enabled expose the snapshots endpoint.
@@ -92,9 +83,6 @@ let
     name: host:
     (lib.nameValuePair ("/peerinfo-snapshots/${name}/") ({
       proxyPass = "http://${host.wireguard.ip}:${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}${CONSTANTS.NODE_TO_WEBSERVER_PATH_PEERINFO_SNAPSHOTS}";
-      extraConfig = ''
-        limit_rate 500k; # kB/s
-      '';
     }));
 
   # Only nodes with at least one peer-observer archiver enabled expose the
@@ -103,9 +91,6 @@ let
     name: host:
     (lib.nameValuePair ("/peer-observer-archives/${name}/") ({
       proxyPass = "http://${host.wireguard.ip}:${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}${CONSTANTS.NODE_TO_WEBSERVER_PATH_PEER_OBSERVER_ARCHIVES}";
-      extraConfig = ''
-        limit_rate 500k; # kB/s
-      '';
     }));
 
   # Only nodes with samply continuous profiling enabled expose the profiling
@@ -114,9 +99,6 @@ let
     name: host:
     (lib.nameValuePair ("/samply-profiling/${name}/") ({
       proxyPass = "http://${host.wireguard.ip}:${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}${CONSTANTS.NODE_TO_WEBSERVER_PATH_PROFILING}";
-      extraConfig = ''
-        limit_rate 500k; # kB/s
-      '';
     }));
 
   # true if any of the node's predefined archiver variants is turned on.
