@@ -252,10 +252,6 @@ in
         };
       };
 
-      appendHttpConfig = ''
-        limit_req_zone $binary_remote_addr zone=ratelimit:10m rate=1r/s;
-      '';
-
       virtualHosts = {
         # The internal endpoint that provides LIMITED peer-observer data.
         # The data accessible here is suitable for public vistors without
