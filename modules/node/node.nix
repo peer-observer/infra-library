@@ -998,9 +998,6 @@ in
             extraConfig = ''
               autoindex on;
               autoindex_exact_size off;
-              # Limit the download bandwidth here, so everyone accessing it via
-              # the webserver is limited. This helps against a bandwidth DoS on the node.
-              limit_rate 500k; # kB/s
             '';
           };
 
@@ -1012,7 +1009,6 @@ in
                 extraConfig = ''
                   autoindex on;
                   autoindex_exact_size off;
-                  limit_rate 500k; # kB/s
                 '';
               };
 
@@ -1024,7 +1020,6 @@ in
                 extraConfig = ''
                   autoindex on;
                   autoindex_exact_size off;
-                  limit_rate 500k; # kB/s
                 '';
               };
 
@@ -1036,7 +1031,6 @@ in
                 extraConfig = ''
                   autoindex on;
                   autoindex_exact_size off;
-                  limit_rate 500k; # kB/s
                 '';
               };
 
@@ -1046,7 +1040,6 @@ in
             extraConfig = ''
               autoindex on;
               autoindex_exact_size off;
-              limit_rate 500k; # kB/s
             '';
           };
 
@@ -1058,7 +1051,6 @@ in
                 extraConfig = ''
                   autoindex on;
                   autoindex_exact_size off;
-                  limit_rate 500k; # kB/s
                 '';
               };
 
