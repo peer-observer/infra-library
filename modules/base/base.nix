@@ -127,6 +127,8 @@ in
           options = "--delete-older-than 7d";
         };
         settings = {
+          # Services don't need to talk to the Nix daemon. root always can.
+          allowed-users = [ "@wheel" ];
           auto-optimise-store = true;
           substituters = [ "https://b10c-nixpkgs.cachix.org" ];
           trusted-public-keys = [ "b10c-nixpkgs.cachix.org-1:okaPyE6H0JAJb4H1J8r7mnf7Gst+0c6Djz7ff3QDGkY=" ];
