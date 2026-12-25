@@ -947,6 +947,21 @@ pkgs.testers.runNixOSTest {
           print(f"checking the exposure of {unit} on {machine.name} is at most {limit}")
           machine.succeed(f"systemd-analyze security --no-pager --threshold={int(limit * 10)} {unit}.service >&2")
 
+      print("checking no service runs as root, except for the ones of the OS")
+      allowed_as_root = {
+        "getty@tty1", "nix-daemon", "sshd", "systemd-journald",
+        "systemd-logind", "systemd-udevd",
+        # the test driver
+        "backdoor", "serial-getty@ttyS0",
+      }
+      for machine in [node1, node2, web1]:
+        output = machine.succeed(
+          "ps -eo user=,unit= | awk '$1 == \"root\" && $2 ~ /\\.service$/ {print $2}' | sort -u"
+        )
+        as_root = {unit.removesuffix(".service") for unit in output.split()}
+        print(f"running as root on {machine.name}: {as_root}")
+        assert as_root <= allowed_as_root, f"unexpected on {machine.name}: {as_root - allowed_as_root}"
+
     start_all()
 
     check_for_wireguard()
