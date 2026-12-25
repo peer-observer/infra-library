@@ -18,6 +18,7 @@ let
       ./modules/peer-observer.nix
       ./modules/base/base.nix
       ./modules/web/web.nix
+      ./modules/web/hardening.nix
       ./modules/node/node.nix
       ./modules/node/hardening.nix
       ./modules/node/profiling.nix

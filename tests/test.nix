@@ -503,6 +503,16 @@ pkgs.testers.runNixOSTest {
       output = web1.succeed(f"curl -sf http://{addr}/healthz")
       assert_log("OK", output)
 
+      # /healthz doesn't start the browser, which is what breaks when the
+      # renderer's sandbox gets too tight
+      print("checking the renderer renders a page")
+      url = "http%3A%2F%2F127.0.0.1%3A${toString CONSTANTS.GRAFANA_PORT}%2Fmonitoring%2Flogin"
+      web1.succeed(
+        "curl -sf -H 'X-Auth-Token: ${CONSTANTS.GRAFANA_IMAGE_RENDERER_AUTH_TOKEN}' -o /tmp/render.png "
+        f"'http://{addr}/render?url={url}&width=400&height=300&timeout=60&encoding=png'"
+      )
+      web1.succeed("head -c 4 /tmp/render.png | grep -q PNG")
+
     def check_addrman_snapshots():
       print("triggering addrman-snapshot.service on node1")
       node1.succeed("systemctl start addrman-snapshot.service")
@@ -924,6 +934,7 @@ pkgs.testers.runNixOSTest {
         web1: [
           "nginx", "prometheus", "grafana",
           "prometheus-node-exporter", "prometheus-wireguard-exporter",
+          "addrman-observer-proxy", "fork-observer", "grafana-image-renderer",
         ],
       }
       for node in [node1, node2]:
