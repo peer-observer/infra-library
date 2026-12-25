@@ -439,6 +439,14 @@ pkgs.testers.runNixOSTest {
       node1.succeed("systemctl start bitcoind-mainnet.service")
       node1.wait_for_unit("bitcoind-mainnet.service")
 
+      # LeakSanitizer runs when the process exits, and fails if the sandbox
+      # doesn't let it.
+      print("verifying bitcoind shuts down cleanly on node1")
+      node1.wait_until_succeeds(BITCOIN_CLI + " getblockcount", timeout=120)
+      node1.succeed("systemctl stop bitcoind-mainnet.service")
+      result = node1.succeed("systemctl show bitcoind-mainnet.service --property=Result --value").strip()
+      assert result == "success", f"bitcoind did not shut down cleanly: Result={result}"
+
     def check_prometheus_scrape_config():
       """Verify each remote-node Prometheus scrape job uses the correct URL path
       from CONSTANTS. Catches bugs where the wrong metrics_path or port
@@ -888,10 +896,14 @@ pkgs.testers.runNixOSTest {
         (node1, "nginx"): 2.0,
         (node2, "nginx"): 2.0,
         (web1, "nginx"): 2.0,
+        # not in a user namespace because of the profiler, and LeakSanitizer
+        # needs ptrace
+        (node1, "bitcoind-mainnet"): 2.0,
       }
       node_units = [
         "nginx", "bitcoind-debug-log-rotate",
         "addrman-snapshot", "peers-dat-snapshot", "peerinfo-snapshot",
+        "bitcoind-mainnet",
       ]
       units = {
         node1: node_units + [

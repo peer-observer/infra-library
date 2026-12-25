@@ -10,6 +10,11 @@ rec {
   # definition, e.g. from a host's extraConfig.
   defaults = lib.mapAttrs (_: lib.mkDefault);
 
+  # For units defined in nixpkgs or b10c-nix, which set some of these options
+  # already. This replaces their values (also the lists, which would be merged
+  # otherwise). Changing one of these takes a lib.mkForce.
+  overrides = lib.mapAttrs (_: lib.mkOverride 90);
+
   # Everything a unit doesn't need by default. Units loosen what they need.
   sandbox = {
     NoNewPrivileges = true;
