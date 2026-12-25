@@ -100,6 +100,10 @@ in
         }
       ];
 
+      # Nobody else has a use for sudo, and this keeps e.g. services from using a
+      # vulnerability in it.
+      security.sudo.execWheelOnly = true;
+
       # Enable SSH, but disable root login and password authentification.
       services.openssh = {
         enable = true;
