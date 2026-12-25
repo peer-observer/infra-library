@@ -152,6 +152,12 @@ pkgs.testers.runNixOSTest {
       print(f"{command}: {output}")
       assert_log("addrman-observer", output)
 
+    def check_nix_daemon():
+      print("checking services can't use the Nix daemon, but the admin can")
+      command = "NIX_REMOTE=daemon nix-store -q --hash /run/current-system"
+      node1.fail(f"runuser -u nobody -- env HOME=/var/empty {command}")
+      node1.succeed(f"su ${infraConfig.global.admin.username} -c '{command}'")
+
     def wait_until_nodes_connected():
       bitcoin_cli = BITCOIN_CLI
       print("wait until the two nodes are connected")
@@ -921,6 +927,8 @@ pkgs.testers.runNixOSTest {
     check_for_index_on_webserver()
 
     check_for_addrman_observer_on_webserver()
+
+    check_nix_daemon()
 
     node1.wait_for_unit("bitcoind-mainnet.service")
     node2.wait_for_unit("bitcoind-mainnet.service")
