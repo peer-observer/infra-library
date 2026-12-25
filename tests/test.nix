@@ -904,6 +904,8 @@ pkgs.testers.runNixOSTest {
         "nginx", "bitcoind-debug-log-rotate",
         "addrman-snapshot", "peers-dat-snapshot", "peerinfo-snapshot",
         "bitcoind-mainnet",
+        "prometheus-node-exporter", "prometheus-process-exporter",
+        "prometheus-wireguard-exporter",
       ]
       units = {
         node1: node_units + [
@@ -914,6 +916,7 @@ pkgs.testers.runNixOSTest {
         node2: node_units,
         web1: [
           "nginx", "prometheus", "grafana",
+          "prometheus-node-exporter", "prometheus-wireguard-exporter",
         ],
       }
       for machine, names in units.items():

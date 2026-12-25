@@ -49,6 +49,16 @@ in
             }
           )
         );
+
+        # Only reads /proc, but needs to see the processes of other users there.
+        prometheus-process-exporter.serviceConfig = overrides (
+          hardening.localhostOnly
+          // {
+            ProtectSystem = "strict";
+            SystemCallFilter = hardening.systemCalls;
+            SystemCallErrorNumber = "EPERM";
+          }
+        );
       }
     ];
   };
