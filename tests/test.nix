@@ -122,6 +122,14 @@ pkgs.testers.runNixOSTest {
       web1.wait_for_unit("wireguard-${CONSTANTS.WIREGUARD_INTERFACE_NAME}.service")
       # web2 doesn't have a wireguard interface as it's "setup = true;"
 
+    def check_ssh():
+      print("checking sshd only accepts public keys")
+      for machine in [node1, web1]:
+        output = machine.succeed("sshd -T").lower()
+        assert_log("passwordauthentication no", output)
+        assert_log("kbdinteractiveauthentication no", output)
+        assert_log("permitrootlogin no", output)
+
     def check_for_index_on_webserver():
       print("check for index.html.nix on web1")
       web1.wait_for_unit("nginx.service")
@@ -892,6 +900,8 @@ pkgs.testers.runNixOSTest {
     start_all()
 
     check_for_wireguard()
+
+    check_ssh()
 
     node1.wait_for_unit("multi-user.target")
     node2.wait_for_unit("multi-user.target")

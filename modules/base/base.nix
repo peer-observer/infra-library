@@ -105,6 +105,8 @@ in
         enable = true;
         settings.PermitRootLogin = "no";
         settings.PasswordAuthentication = false;
+        # On by default, and asks PAM for the password of the user.
+        settings.KbdInteractiveAuthentication = false;
       };
 
       # utilities installed by default
