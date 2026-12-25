@@ -899,6 +899,9 @@ pkgs.testers.runNixOSTest {
         # not in a user namespace because of the profiler, and LeakSanitizer
         # needs ptrace
         (node1, "bitcoind-mainnet"): 2.0,
+        # loads eBPF programs
+        (node1, "peer-observer-ebpf-extractor"): 2.0,
+        (node2, "peer-observer-ebpf-extractor"): 2.0,
       }
       node_units = [
         "nginx", "bitcoind-debug-log-rotate",
@@ -906,6 +909,7 @@ pkgs.testers.runNixOSTest {
         "bitcoind-mainnet",
         "prometheus-node-exporter", "prometheus-process-exporter",
         "prometheus-wireguard-exporter",
+        "nats",
       ]
       units = {
         node1: node_units + [
@@ -919,6 +923,10 @@ pkgs.testers.runNixOSTest {
           "prometheus-node-exporter", "prometheus-wireguard-exporter",
         ],
       }
+      for node in [node1, node2]:
+        output = node.succeed("systemctl list-units --plain --no-legend 'peer-observer-*.service' | awk '{print $1}'")
+        units[node] += [unit.removesuffix(".service") for unit in output.split()]
+
       for machine, names in units.items():
         for unit in dict.fromkeys(names):
           limit = limits.get((machine, unit), default_limit)

@@ -9,6 +9,15 @@ let
 
   bitcoind = config.services.bitcoind.mainnet;
   bitcoindCfg = config.peer-observer.node.bitcoind;
+  extractors = config.services.peer-observer.extractors;
+  tools = config.services.peer-observer.tools;
+
+  # The peer-observer extractors and tools only need the NATS server, bitcoind,
+  # and nginx, which are all on this host. They come sandboxed from b10c-nix.
+  peerObserver = hardening.localhostOnly // {
+    # nginx serves the archives: it's in the peerobserver group
+    UMask = "0027";
+  };
 in
 {
   config = lib.mkIf (config.peer-observer.node.enable && !config.peer-observer.base.setup) {
@@ -50,6 +59,13 @@ in
           )
         );
 
+        nats.serviceConfig = overrides {
+          IPAddressDeny = "any";
+          IPAddressAllow = "localhost";
+          SystemCallArchitectures = "native";
+          RemoveIPC = true;
+        };
+
         # Only reads /proc, but needs to see the processes of other users there.
         prometheus-process-exporter.serviceConfig = overrides (
           hardening.localhostOnly
@@ -60,6 +76,77 @@ in
           }
         );
       }
+
+      (lib.mkIf extractors.ebpf.enable {
+        peer-observer-ebpf-extractor.serviceConfig = overrides (
+          peerObserver
+          // {
+            # Attaches to bitcoind with perf_event_open(). b10c-nix allows all of
+            # @debug for this, which includes ptrace().
+            SystemCallFilter = hardening.systemCalls ++ [
+              "bpf perf_event_open"
+              # libbpf raises its memlock limit
+              "prlimit64 setrlimit"
+            ];
+            SystemCallErrorNumber = "EPERM";
+          }
+        );
+      })
+      (lib.mkIf extractors.rpc.enable {
+        peer-observer-rpc-extractor.serviceConfig = overrides peerObserver;
+      })
+      (lib.mkIf extractors.p2p.enable {
+        peer-observer-p2p-extractor.serviceConfig = overrides peerObserver;
+      })
+      (lib.mkIf extractors.ipc.enable {
+        peer-observer-ipc-extractor.serviceConfig = overrides (
+          peerObserver
+          // {
+            RestrictAddressFamilies = hardening.localhostOnly.RestrictAddressFamilies ++ [ "AF_UNIX" ];
+          }
+        );
+      })
+      (lib.mkIf extractors.log.enable {
+        peer-observer-log-extractor.serviceConfig = overrides peerObserver;
+
+        # Feeds the debug.log, which only bitcoind's user can read, into a pipe
+        # for the log-extractor. The pipe is still created as root
+        # (PermissionsStartOnly=), and is owned by peerobserver:peerobserver.
+        # The UMask= makes it writeable for the group.
+        peer-observer-log-extractor-fifo-pipe.serviceConfig = overrides (
+          hardening.sandbox
+          // hardening.offline
+          // {
+            User = bitcoind.user;
+            Group = bitcoind.group;
+            SupplementaryGroups = [ "peerobserver" ];
+            ProtectHome = hardening.protectHomeFor bitcoind.dataDir;
+            UMask = "0007";
+          }
+        );
+      })
+      (lib.mkIf tools.metrics.enable {
+        peer-observer-tool-metrics.serviceConfig = overrides peerObserver;
+      })
+      (lib.mkIf tools.websocket.enable {
+        peer-observer-tool-websocket.serviceConfig = overrides peerObserver;
+      })
+      (lib.mkIf tools.alerts.enable {
+        peer-observer-tool-alerts.serviceConfig = overrides peerObserver;
+      })
+      (lib.mkIf tools.addrConnectivity.enable {
+        # connects to the addresses it sees, so it needs more than localhost
+        peer-observer-tool-addr-connectivity-check.serviceConfig = overrides (
+          removeAttrs peerObserver [
+            "IPAddressDeny"
+            "IPAddressAllow"
+          ]
+        );
+      })
+      (lib.mapAttrs' (
+        name: _:
+        lib.nameValuePair "peer-observer-tool-archiver-${name}" { serviceConfig = overrides peerObserver; }
+      ) (lib.filterAttrs (_: archiver: archiver.enable) tools.archivers))
     ];
   };
 }
