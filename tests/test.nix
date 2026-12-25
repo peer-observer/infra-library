@@ -778,6 +778,17 @@ pkgs.testers.runNixOSTest {
       count = output.count("addr connectivity check")
       assert count == 1, f"expected one addr connectivity check badge, found {count}"
 
+      # Runs curl in the cgroup of the tool, which has its IP filter. web1 is on a
+      # private network. IPv4 only, as the VMs' IPv6 addresses look like public ones.
+      print("checking the addr-connectivity tool can't connect to private networks")
+      cgroup = node1.succeed(
+        "systemctl show peer-observer-tool-addr-connectivity-check.service --property=ControlGroup --value"
+      ).strip()
+      for host in ["web1", "${infraConfig.webservers.web1.wireguard.ip}"]:
+        curl = f"curl -4 -s -o /dev/null --max-time 5 http://{host}/"
+        node1.succeed(curl)
+        node1.fail(f"sh -c 'echo $$ > /sys/fs/cgroup{cgroup}/cgroup.procs && exec {curl}'")
+
     def check_websocket_tool():
       """The websocket tool on each node, reached the way the browser pages
       reach it: through web1's FULL_ACCESS frontend, which proxies to the

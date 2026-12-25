@@ -648,6 +648,30 @@ in
       }
     ];
 
+    # Connects to every address a peer sends, without looking at it. Don't let
+    # peers use this to reach the network of the host. Localhost has to stay
+    # reachable, as NATS is there. This replaces the IPAddressAllow=any from
+    # b10c-nix, which would win over IPAddressDeny=.
+    systemd.services.peer-observer-tool-addr-connectivity-check =
+      mkIf config.peer-observer.node.peer-observer.addrLookup
+        {
+          serviceConfig = {
+            IPAddressAllow = lib.mkOverride 90 "localhost";
+            IPAddressDeny = lib.mkOverride 90 [
+              "0.0.0.0/8"
+              "10.0.0.0/8"
+              "100.64.0.0/10"
+              "169.254.0.0/16"
+              "172.16.0.0/12"
+              "192.168.0.0/16"
+              "224.0.0.0/4"
+              "fc00::/7"
+              "fe80::/10"
+              "ff00::/8"
+            ];
+          };
+        };
+
     services.peer-observer = {
       extractors = {
         dependOn = "bitcoind-mainnet";
