@@ -478,6 +478,24 @@ pkgs.testers.runNixOSTest {
 
       print("all Prometheus remote-node scrape jobs correctly configured!")
 
+    def check_public_ports():
+      print("checking only these ports are reachable from other machines")
+      public_ports = {
+        node1: {22, ${
+          toString CONSTANTS.BITCOIND_P2P_PORT_BY_CHAIN."${infraConfig.nodes.node1.bitcoind.chain}"
+        }},
+        node2: {22, ${toString infraConfig.nodes.node2.bitcoind.customPort}},
+        web1: {22, 80},
+      }
+      for machine, expected in public_ports.items():
+        output = machine.succeed("ss -Htln | awk '{print $4}'")
+        listening = {
+          int(address.rsplit(":", 1)[1])
+          for address in output.split()
+          if address.rsplit(":", 1)[0] in ["0.0.0.0", "[::]", "*"]
+        }
+        assert listening == expected, f"{machine.name} listens on {listening}, expected {expected}"
+
     def check_grafana_image_renderer():
       """Regression test: `services.grafana-image-renderer.settings` is a
       freeform option that nixpkgs turns into CLI flags verbatim, so an option
@@ -1006,6 +1024,8 @@ pkgs.testers.runNixOSTest {
     check_fork_observer()
 
     check_prometheus_scrape_config()
+
+    check_public_ports()
 
     check_addr_lookup()
 

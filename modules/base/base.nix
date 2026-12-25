@@ -159,15 +159,16 @@ in
       };
 
       # Prometheus exporters
-      # TODO: these listen on all interfaces?
-      # The ports for these don't need to be opened on the web servers,
-      # so this is done on in node.nix just for the nodes.
+      # On the web hosts, Prometheus fetches these locally. On the nodes, nginx
+      # proxies them to the web hosts.
       services.prometheus.exporters = {
         wireguard = {
           enable = true;
+          listenAddress = "127.0.0.1";
         };
         node = {
           enable = true;
+          listenAddress = "127.0.0.1";
           enabledCollectors = [
             "logind"
             "systemd"
