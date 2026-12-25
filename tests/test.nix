@@ -817,6 +817,32 @@ pkgs.testers.runNixOSTest {
       )
       web1.succeed(command)
 
+    def check_nix_store_only():
+      print("checking services can only run programs from the Nix store")
+      # Only root can write to these, or they are only in the VM.
+      ignored = {"/nix/store", "/dev", "/dev/hugepages", "/tmp/shared", "/tmp/xchg"}
+      patterns = [
+        "addrman-observer-proxy", "bitcoind-*", "cjdns", "fork-observer", "grafana*",
+        "i2pd", "nats", "nginx", "peer-observer-*", "prometheus*", "tor",
+      ]
+      command = "systemctl list-units --plain --no-legend --state=running " + " ".join(
+        f"'{pattern}.service'" for pattern in patterns
+      )
+      expected = {
+        node1: {"bitcoind-mainnet", "cjdns", "i2pd", "nats", "nginx", "tor", "peer-observer-tool-metrics"},
+        web1: {"addrman-observer-proxy", "fork-observer", "grafana", "nginx", "prometheus"},
+      }
+      for machine, must_run in expected.items():
+        units = {line.split()[0].removesuffix(".service") for line in machine.succeed(command).splitlines()}
+        assert must_run <= units, f"not running on {machine.name}: {must_run - units}"
+        for unit in sorted(units):
+          pid = machine.succeed(f"systemctl show {unit}.service --property=MainPID --value").strip()
+          output = machine.succeed(
+            f"awk '$6 ~ /^rw/ && $6 !~ /noexec/ {{print $5}}' /proc/{pid}/mountinfo"
+          )
+          mounts = set(output.split()) - ignored
+          assert not mounts, f"{unit} on {machine.name} can write to and run programs in {mounts}"
+
     def check_web_paths():
       """Walks the paths web1 serves. FULL_ACCESS has to serve all of them.
       LIMITED_ACCESS, which the public virtual host serves by default, may
@@ -1012,6 +1038,8 @@ pkgs.testers.runNixOSTest {
     check_grafana_image_renderer()
 
     check_web_paths()
+
+    check_nix_store_only()
 
     check_debug_log_rotation()
 
