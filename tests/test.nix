@@ -168,6 +168,15 @@ pkgs.testers.runNixOSTest {
         toString CONSTANTS.BITCOIND_P2P_PORT_BY_CHAIN."${infraConfig.nodes.node1.bitcoind.chain}"
       }, addr="node1", timeout=60);
 
+    def check_tor_control_port():
+      print("checking Tor's control port needs authentication, and bitcoind can use it")
+      node1.succeed(
+        "printf 'AUTHENTICATE\\r\\nQUIT\\r\\n' | timeout 10 ${pkgs.netcat}/bin/nc 127.0.0.1 9051 | grep '^515 '"
+      )
+      node1.wait_until_succeeds(
+        BITCOIN_CLI + " getnetworkinfo | jq -e '.localaddresses | any(.address | endswith(\".onion\"))'", timeout=120
+      )
+
     def check_node_webserver_interface():
       # create a fake log file on both nodes so that the nginx returns something
       node1.succeed("mkdir -p ${CONSTANTS.DEBUG_LOGS_DIR}")
@@ -912,6 +921,8 @@ pkgs.testers.runNixOSTest {
     assert_log("UBSAN_OPTIONS=", environ)
 
     check_bitcoind_p2p_port_reachable()
+
+    check_tor_control_port()
 
     node1.wait_for_unit("nats.service")
     node1.wait_for_open_port(4222)

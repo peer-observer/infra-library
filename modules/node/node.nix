@@ -591,10 +591,22 @@ in
       };
     };
 
+    # to read the cookie of Tor's control port
+    systemd.services.bitcoind-mainnet.serviceConfig.SupplementaryGroups =
+      mkIf config.peer-observer.node.bitcoind.net.useTor
+        [ config.users.groups.tor.name ];
+
     services.tor = {
       enable = config.peer-observer.node.bitcoind.net.useTor;
       client.enable = true;
-      settings.ControlPort = [ { port = 9051; } ];
+      settings = {
+        ControlPort = [ { port = 9051; } ];
+        # The control port can change everything about the running Tor. Without a
+        # cookie, every process on the host can use it.
+        CookieAuthentication = true;
+        CookieAuthFile = "/run/tor/control_auth_cookie";
+        CookieAuthFileGroupReadable = true;
+      };
     };
 
     services.i2pd = {
