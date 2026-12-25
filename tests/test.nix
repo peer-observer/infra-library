@@ -891,10 +891,12 @@ pkgs.testers.runNixOSTest {
       }
       node_units = [
         "nginx", "bitcoind-debug-log-rotate",
+        "addrman-snapshot", "peers-dat-snapshot", "peerinfo-snapshot",
       ]
       units = {
         node1: node_units + [
           "peer-observer-archive-prune", "tor",
+          "bitcoind-banlist",
         ],
         node2: node_units,
         web1: [

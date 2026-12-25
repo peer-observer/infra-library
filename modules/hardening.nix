@@ -67,10 +67,34 @@ rec {
     "~@privileged @resources"
   ];
 
+  # For units that run bitcoind or bitcoin-cli from `package`. LeakSanitizer
+  # ptraces its own process when it exits, and the sanitizers restart the process
+  # without ASLR, if it gets in their way.
+  allowSanitizers =
+    package: settings:
+    if package.sanitizersAddressUndefined || package.sanitizersThread then
+      settings
+      // {
+        SystemCallFilter = settings.SystemCallFilter ++ [ "@debug personality" ];
+        LockPersonality = false;
+      }
+    else
+      settings;
+
   # No network at all, not even localhost.
   offline = {
     PrivateNetwork = true;
     RestrictAddressFamilies = "none";
     IPAddressDeny = "any";
+  };
+
+  # Only talks to other services on this host.
+  localhostOnly = {
+    RestrictAddressFamilies = [
+      "AF_INET"
+      "AF_INET6"
+    ];
+    IPAddressDeny = "any";
+    IPAddressAllow = "localhost";
   };
 }
