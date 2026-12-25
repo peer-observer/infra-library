@@ -902,6 +902,8 @@ pkgs.testers.runNixOSTest {
         # loads eBPF programs
         (node1, "peer-observer-ebpf-extractor"): 2.0,
         (node2, "peer-observer-ebpf-extractor"): 2.0,
+        # starts as root
+        (node1, "cjdns"): 3.0,
       }
       node_units = [
         "nginx", "bitcoind-debug-log-rotate",
@@ -916,6 +918,7 @@ pkgs.testers.runNixOSTest {
           "peer-observer-archive-prune", "tor",
           "bitcoind-banlist",
           "bitcoind-profiling", "bitcoind-profiling-cleanup",
+          "i2pd", "cjdns",
         ],
         node2: node_units,
         web1: [

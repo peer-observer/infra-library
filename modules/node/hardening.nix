@@ -77,6 +77,66 @@ in
         );
       }
 
+      (lib.mkIf bitcoindCfg.net.useI2P {
+        i2pd.serviceConfig = overrides {
+          CapabilityBoundingSet = "";
+          RestrictNamespaces = true;
+          SystemCallFilter = [
+            "@system-service"
+            "~@privileged"
+          ];
+          SystemCallErrorNumber = "EPERM";
+          UMask = "0077";
+        };
+      })
+
+      (lib.mkIf bitcoindCfg.net.useCJDNS {
+        # Starts as root to set up the TUN interface, then switches to "nobody"
+        # by itself.
+        cjdns.serviceConfig = overrides {
+          NoNewPrivileges = true;
+          CapabilityBoundingSet = [
+            "CAP_NET_ADMIN"
+            "CAP_SETUID"
+            # nixpkgs leaves this out, which keeps cjdns in the root group
+            "CAP_SETGID"
+          ]
+          ++ lib.optional (config.services.cjdns.ETHInterface.bind != "") "CAP_NET_RAW";
+          ProtectSystem = "strict";
+          # generates /etc/cjdns.keys on the first start
+          ReadWritePaths = [ "/etc" ];
+          # ProtectSystem= alone leaves this writeable for root, and the wrapper
+          # for sudo is in there
+          ReadOnlyPaths = [ "/run" ];
+          DevicePolicy = "closed";
+          DeviceAllow = "/dev/net/tun rw";
+          ProtectClock = true;
+          ProtectControlGroups = true;
+          ProtectHostname = true;
+          ProtectKernelLogs = true;
+          ProtectKernelModules = true;
+          ProtectKernelTunables = true;
+          ProtectProc = "invisible";
+          RestrictAddressFamilies = [
+            "AF_INET"
+            "AF_INET6"
+            "AF_UNIX"
+            "AF_NETLINK"
+          ]
+          ++ lib.optional (config.services.cjdns.ETHInterface.bind != "") "AF_PACKET";
+          RestrictNamespaces = true;
+          RestrictRealtime = true;
+          RestrictSUIDSGID = true;
+          LockPersonality = true;
+          SystemCallArchitectures = "native";
+          SystemCallFilter = [
+            "@system-service"
+            "chroot"
+          ];
+          SystemCallErrorNumber = "EPERM";
+        };
+      })
+
       (lib.mkIf extractors.ebpf.enable {
         peer-observer-ebpf-extractor.serviceConfig = overrides (
           peerObserver
