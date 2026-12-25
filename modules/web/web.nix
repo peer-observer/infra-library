@@ -583,6 +583,8 @@ in
       in
       {
         enable = true;
+        # Grafana and nginx, which use this, are on the same host.
+        listenAddress = lib.mkDefault "127.0.0.1";
         retentionTime = config.peer-observer.web.prometheus.retention;
         # prometheus recording rules
         ruleFiles =

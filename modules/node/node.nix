@@ -1130,6 +1130,7 @@ in
     # A process exporter for bitcoind. Exports the time spent in the different bitcoind threads.
     services.prometheus.exporters.process = {
       enable = true;
+      listenAddress = "127.0.0.1";
       settings.process_names = [
         # Remove nix store path from process name
         {
