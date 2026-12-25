@@ -11,6 +11,7 @@ let
   CONSTANTS = import ../constants.nix;
   baseOptions = (import ../base/base.nix { inherit config lib pkgs; }).options;
   NATS_PORT = 4222;
+  hardening = import ../hardening.nix { inherit lib; };
 
   archiverCfg = config.peer-observer.node.peer-observer.tools.archiver;
 
@@ -945,8 +946,11 @@ in
           "prune ${lib.escapeShellArg (archiverName variant.suffix)} ${toString variant.cfg.maxArchiveSize}"
         ) enabledArchivers}
       '';
-      serviceConfig = {
+      serviceConfig = hardening.defaults (hardening.sandbox // hardening.offline) // {
         Type = "oneshot";
+        User = "peerobserver";
+        Group = "peerobserver";
+        ReadWritePaths = [ CONSTANTS.PEER_OBSERVER_ARCHIVES_DIR ];
       };
     };
 

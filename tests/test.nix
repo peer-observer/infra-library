@@ -878,6 +878,35 @@ pkgs.testers.runNixOSTest {
         for addr in ["web1", "${infraConfig.webservers.web1.wireguard.ip}"]:
           node1.fail(f"curl -s --max-time 5 http://{addr}:{port}/")
 
+    def check_hardening():
+      """Keeps services from silently losing their sandbox or gaining access.
+      The limits are a bit above what `systemd-analyze security` reports today.
+      A unit that needs more access can get a higher limit, with a reason."""
+
+      default_limit = 1.5
+      limits = {
+        (node1, "nginx"): 2.0,
+        (node2, "nginx"): 2.0,
+        (web1, "nginx"): 2.0,
+      }
+      node_units = [
+        "nginx", "bitcoind-debug-log-rotate",
+      ]
+      units = {
+        node1: node_units + [
+          "peer-observer-archive-prune", "tor",
+        ],
+        node2: node_units,
+        web1: [
+          "nginx", "prometheus", "grafana",
+        ],
+      }
+      for machine, names in units.items():
+        for unit in dict.fromkeys(names):
+          limit = limits.get((machine, unit), default_limit)
+          print(f"checking the exposure of {unit} on {machine.name} is at most {limit}")
+          machine.succeed(f"systemd-analyze security --no-pager --threshold={int(limit * 10)} {unit}.service >&2")
+
     start_all()
 
     check_for_wireguard()
@@ -1014,6 +1043,8 @@ pkgs.testers.runNixOSTest {
     check_web_paths()
 
     check_debug_log_rotation()
+
+    check_hardening()
 
     # Runs last: it kills bitcoind on node1 to assert it is not auto-restarted.
     check_bitcoind_no_restart_on_crash()
