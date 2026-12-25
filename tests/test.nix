@@ -897,6 +897,7 @@ pkgs.testers.runNixOSTest {
         node1: node_units + [
           "peer-observer-archive-prune", "tor",
           "bitcoind-banlist",
+          "bitcoind-profiling", "bitcoind-profiling-cleanup",
         ],
         node2: node_units,
         web1: [

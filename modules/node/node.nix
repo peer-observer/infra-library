@@ -394,7 +394,7 @@ in
 
     };
 
-    samply-continuous-profiling = lib.mkEnableOption "samply continuous CPU profiling of the bitcoind process. Writes one 24h-long, gzipped sample file per run to /data/profiling, restarting on exit. Runs as root to ptrace bitcoind.";
+    samply-continuous-profiling = lib.mkEnableOption "samply continuous CPU profiling of the bitcoind process. Writes one 24h-long, gzipped sample file per run to /data/profiling, restarting on exit. Runs as bitcoind's user with CAP_PERFMON.";
   };
 
   config = lib.mkIf (config.peer-observer.node.enable && !config.peer-observer.base.setup) {
