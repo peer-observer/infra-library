@@ -17,6 +17,7 @@ let
       ./modules/infra.nix
       ./modules/peer-observer.nix
       ./modules/base/base.nix
+      ./modules/nix-store-only.nix
       ./modules/web/web.nix
       ./modules/node/node.nix
       ./modules/node/profiling.nix
