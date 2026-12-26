@@ -723,6 +723,11 @@ pkgs.testers.runNixOSTest {
       node1.fail("ls ${CONSTANTS.PEERINFO_SNAPSHOTS_DIR}/peerinfo-20260101T000000Z-planted.json.zst")
       node1.fail("ls ${CONSTANTS.PEERINFO_SNAPSHOTS_DIR}/peerinfo-20260101T000001Z-planted.json.zst")
 
+    def check_sudo():
+      print("checking only the admin can run sudo")
+      node1.fail("runuser -u nobody -- /run/wrappers/bin/sudo --version")
+      node1.succeed("su ${infraConfig.global.admin.username} -c '/run/wrappers/bin/sudo -n true'")
+
     def check_sanitizer_suppressions():
       print("checking sanitizer env vars are set on node1 bitcoind (sanitizersAddressUndefined=true)")
       output = node1.succeed("systemctl show bitcoind-mainnet.service --property=Environment")
@@ -935,6 +940,8 @@ pkgs.testers.runNixOSTest {
     check_samply_continuous_profiling()
 
     check_sanitizer_suppressions()
+
+    check_sudo()
 
 
     check_node_webserver_interface()
