@@ -20,6 +20,7 @@ let
       ./modules/web/web.nix
       ./modules/node/node.nix
       ./modules/node/profiling.nix
+      ./modules/connections.nix
 
       agenix.nixosModules.default
 

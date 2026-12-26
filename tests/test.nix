@@ -745,6 +745,31 @@ pkgs.testers.runNixOSTest {
       assert_log("UBSAN_OPTIONS=", output, negated=True)
       assert_log("TSAN_OPTIONS=", output, negated=True)
 
+    def check_connection_limits():
+      print("checking which hosts services can connect to")
+      def can_connect(machine, unit, address):
+        """Runs curl in the cgroup of the unit, which has the unit's IP filter."""
+        cgroup = machine.succeed(f"systemctl show {unit}.service --property=ControlGroup --value").strip()
+        assert cgroup != "", f"{unit} isn't running"
+        status, _ = machine.execute(
+          f"sh -c 'echo $$ > /sys/fs/cgroup{cgroup}/cgroup.procs && exec curl -4 -s -o /dev/null --max-time 5 http://{address}/'"
+        )
+        # can't connect, or no answer
+        return status not in [7, 28]
+
+      web1_wireguard = "${infraConfig.webservers.web1.wireguard.ip}"
+      node1.succeed(f"curl -s -o /dev/null --max-time 5 http://{web1_wireguard}/")
+      # These reach the internet, for which web1's other address stands in here.
+      for unit in ["bitcoind-mainnet", "tor", "i2pd", "cjdns"]:
+        assert can_connect(node1, unit, "web1"), f"{unit} can't connect to web1"
+        assert not can_connect(node1, unit, web1_wireguard), f"{unit} can connect to web1 over wireguard"
+      # nginx on the nodes only talks to the web hosts, and Prometheus only to the nodes
+      assert can_connect(node1, "nginx", web1_wireguard)
+      assert not can_connect(node1, "nginx", "web1")
+      assert can_connect(web1, "prometheus", f"{NODE_WIREGUARD_IPS['node1']}:${toString CONSTANTS.NODE_TO_WEBSERVER_PORT}")
+      assert can_connect(web1, "grafana", "node1:22")
+      assert not can_connect(web1, "prometheus", "node1:22")
+
     def check_banlist_script():
       """node1 has a banlistScript, which a unit runs against bitcoind once
       it's up, with an RPC user that may only touch the banlist. node2 has
@@ -1059,6 +1084,8 @@ pkgs.testers.runNixOSTest {
     check_addr_lookup()
 
     check_grafana_image_renderer()
+
+    check_connection_limits()
 
     check_web_paths()
 
