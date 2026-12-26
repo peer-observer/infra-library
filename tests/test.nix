@@ -453,6 +453,14 @@ pkgs.testers.runNixOSTest {
       node1.succeed("systemctl start bitcoind-mainnet.service")
       node1.wait_for_unit("bitcoind-mainnet.service")
 
+      # LeakSanitizer runs when the process exits, and fails if the sandbox
+      # doesn't let it.
+      print("verifying bitcoind shuts down cleanly on node1")
+      node1.wait_until_succeeds(BITCOIN_CLI + " getblockcount", timeout=120)
+      node1.succeed("systemctl stop bitcoind-mainnet.service")
+      result = node1.succeed("systemctl show bitcoind-mainnet.service --property=Result --value").strip()
+      assert result == "success", f"bitcoind did not shut down cleanly: Result={result}"
+
     def check_prometheus_scrape_config():
       """Verify each remote-node Prometheus scrape job uses the correct URL path
       from CONSTANTS. Catches bugs where the wrong metrics_path or port
@@ -526,6 +534,16 @@ pkgs.testers.runNixOSTest {
       print("checking the renderer serves on the address we configured")
       output = web1.succeed(f"curl -sf http://{addr}/healthz")
       assert_log("OK", output)
+
+      # /healthz doesn't start the browser, which is what breaks when the
+      # renderer's sandbox gets too tight
+      print("checking the renderer renders a page")
+      url = "http%3A%2F%2F127.0.0.1%3A${toString CONSTANTS.GRAFANA_PORT}%2Fmonitoring%2Flogin"
+      web1.succeed(
+        "curl -sf -H 'X-Auth-Token: ${CONSTANTS.GRAFANA_IMAGE_RENDERER_AUTH_TOKEN}' -o /tmp/render.png "
+        f"'http://{addr}/render?url={url}&width=400&height=300&timeout=60&encoding=png'"
+      )
+      web1.succeed("head -c 4 /tmp/render.png | grep -q PNG")
 
     def check_addrman_snapshots():
       print("triggering addrman-snapshot.service on node1")
@@ -921,6 +939,72 @@ pkgs.testers.runNixOSTest {
         for addr in ["web1", "${infraConfig.webservers.web1.wireguard.ip}"]:
           node1.fail(f"curl -s --max-time 5 http://{addr}:{port}/")
 
+    def check_hardening():
+      """Keeps services from silently losing their sandbox or gaining access.
+      The limits are a bit above what `systemd-analyze security` reports today.
+      A unit that needs more access can get a higher limit, with a reason."""
+
+      default_limit = 1.5
+      limits = {
+        (node1, "nginx"): 2.0,
+        (node2, "nginx"): 2.0,
+        (web1, "nginx"): 2.0,
+        # not in a user namespace because of the profiler, and LeakSanitizer
+        # needs ptrace
+        (node1, "bitcoind-mainnet"): 2.0,
+        # loads eBPF programs
+        (node1, "peer-observer-ebpf-extractor"): 2.0,
+        (node2, "peer-observer-ebpf-extractor"): 2.0,
+        # starts as root
+        (node1, "cjdns"): 3.0,
+      }
+      node_units = [
+        "nginx", "bitcoind-debug-log-rotate",
+        "addrman-snapshot", "peers-dat-snapshot", "peerinfo-snapshot",
+        "bitcoind-mainnet",
+        "prometheus-node-exporter", "prometheus-process-exporter",
+        "prometheus-wireguard-exporter",
+        "nats",
+      ]
+      units = {
+        node1: node_units + [
+          "peer-observer-archive-prune", "tor",
+          "bitcoind-banlist",
+          "bitcoind-profiling", "bitcoind-profiling-cleanup",
+          "i2pd", "cjdns",
+        ],
+        node2: node_units,
+        web1: [
+          "nginx", "prometheus", "grafana",
+          "prometheus-node-exporter", "prometheus-wireguard-exporter",
+          "addrman-observer-proxy", "fork-observer", "grafana-image-renderer",
+        ],
+      }
+      for node in [node1, node2]:
+        output = node.succeed("systemctl list-units --plain --no-legend 'peer-observer-*.service' | awk '{print $1}'")
+        units[node] += [unit.removesuffix(".service") for unit in output.split()]
+
+      for machine, names in units.items():
+        for unit in dict.fromkeys(names):
+          limit = limits.get((machine, unit), default_limit)
+          print(f"checking the exposure of {unit} on {machine.name} is at most {limit}")
+          machine.succeed(f"systemd-analyze security --no-pager --threshold={int(limit * 10)} {unit}.service >&2")
+
+      print("checking no service runs as root, except for the ones of the OS")
+      allowed_as_root = {
+        "getty@tty1", "nix-daemon", "sshd", "systemd-journald",
+        "systemd-logind", "systemd-udevd",
+        # the test driver
+        "backdoor", "serial-getty@ttyS0",
+      }
+      for machine in [node1, node2, web1]:
+        output = machine.succeed(
+          "ps -eo user=,unit= | awk '$1 == \"root\" && $2 ~ /\\.service$/ {print $2}' | sort -u"
+        )
+        as_root = {unit.removesuffix(".service") for unit in output.split()}
+        print(f"running as root on {machine.name}: {as_root}")
+        assert as_root <= allowed_as_root, f"unexpected on {machine.name}: {as_root - allowed_as_root}"
+
     start_all()
 
     check_for_wireguard()
@@ -1063,6 +1147,8 @@ pkgs.testers.runNixOSTest {
     check_web_paths()
 
     check_debug_log_rotation()
+
+    check_hardening()
 
     # Runs last: it kills bitcoind on node1 to assert it is not auto-restarted.
     check_bitcoind_no_restart_on_crash()

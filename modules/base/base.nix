@@ -7,6 +7,7 @@
 
 let
   CONSTANTS = import ../constants.nix;
+  hardening = import ../hardening.nix { inherit lib; };
 in
 {
   options = {
@@ -207,6 +208,23 @@ in
             "tapestats"
           ];
         };
+      };
+
+      systemd.services.prometheus-wireguard-exporter.serviceConfig = hardening.overrides {
+        IPAddressDeny = "any";
+        IPAddressAllow = "localhost";
+        ProtectProc = "invisible";
+        ProcSubset = "pid";
+        SystemCallFilter = hardening.systemCalls;
+        SystemCallErrorNumber = "EPERM";
+      };
+      # This one reads the mounts of the host from /proc/1, so it needs to see
+      # the processes of other users.
+      systemd.services.prometheus-node-exporter.serviceConfig = hardening.overrides {
+        IPAddressDeny = "any";
+        IPAddressAllow = "localhost";
+        SystemCallFilter = hardening.systemCalls;
+        SystemCallErrorNumber = "EPERM";
       };
     })
   ];

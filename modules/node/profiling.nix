@@ -9,6 +9,7 @@ with lib;
 
 let
   cfg = config.services.bitcoind-profiling;
+  hardening = import ../hardening.nix { inherit lib; };
 in
 {
   options.services.bitcoind-profiling = {
@@ -54,6 +55,20 @@ in
       description = "Path to the bitcoind PID file.";
     };
 
+    user = mkOption {
+      type = types.str;
+      default = config.services.bitcoind.mainnet.user;
+      defaultText = literalExpression "config.services.bitcoind.mainnet.user";
+      description = "The user the profiler runs as. This has to be the user bitcoind runs as, as the profiler can't look into the processes of other users.";
+    };
+
+    group = mkOption {
+      type = types.str;
+      default = config.services.bitcoind.mainnet.group;
+      defaultText = literalExpression "config.services.bitcoind.mainnet.group";
+      description = "The group the profiler runs as.";
+    };
+
     daysToKeep = mkOption {
       type = types.ints.positive;
       default = 30;
@@ -63,7 +78,7 @@ in
 
   config = mkIf cfg.enable {
     systemd.tmpfiles.rules = [
-      "d ${cfg.outputDir} 0755 root root -"
+      "d ${cfg.outputDir} 0755 ${cfg.user} ${cfg.group} -"
     ];
 
     systemd.services.bitcoind-profiling = {
@@ -81,13 +96,35 @@ in
       partOf = [ cfg.bitcoindService ];
       requisite = [ cfg.bitcoindService ];
 
-      serviceConfig = {
+      serviceConfig = hardening.defaults (hardening.sandbox // hardening.offline) // {
         Type = "simple";
         Restart = "always";
         RestartSec = "10s";
         TimeoutStopSec = "60s";
-        User = "root";
-        Group = "root";
+        User = cfg.user;
+        Group = cfg.group;
+        # Lets samply use perf_event_open() on bitcoind. Everything else (reading
+        # /proc/<pid>/maps, pausing bitcoind while attaching) works because both
+        # run as the same user.
+        AmbientCapabilities = "CAP_PERFMON";
+        CapabilityBoundingSet = "CAP_PERFMON";
+        # The capability has no effect in a user namespace.
+        PrivateUsers = false;
+        SystemCallFilter = hardening.systemCalls ++ [
+          "perf_event_open"
+          # samply raises its file descriptor limit
+          "prlimit64 setrlimit"
+        ];
+        # /proc/sys/kernel/perf_event_*
+        ProcSubset = "all";
+        # perf's ring buffers are locked memory
+        LimitMEMLOCK = "infinity";
+        ReadWritePaths = [ cfg.outputDir ];
+        # samply caches the symbols of bitcoind
+        CacheDirectory = "bitcoind-profiling";
+        Environment = "XDG_CACHE_HOME=%C/bitcoind-profiling";
+        # nginx serves the profiles
+        UMask = "0022";
       };
 
       script = ''
@@ -109,7 +146,12 @@ in
 
     systemd.services.bitcoind-profiling-cleanup = {
       description = "Delete samply profile files older than ${toString cfg.daysToKeep} days";
-      serviceConfig.Type = "oneshot";
+      serviceConfig = hardening.defaults (hardening.sandbox // hardening.offline) // {
+        Type = "oneshot";
+        User = cfg.user;
+        Group = cfg.group;
+        ReadWritePaths = [ cfg.outputDir ];
+      };
       script = ''
         find ${cfg.outputDir} -name "bitcoind-*.json.gz" \
           -mtime +${toString cfg.daysToKeep} \

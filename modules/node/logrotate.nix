@@ -9,6 +9,7 @@ with lib;
 
 let
   CONSTANTS = import ../constants.nix;
+  hardening = import ../hardening.nix { inherit lib; };
   # Directory bitcoind writes debug.log into: the chain's datadir subdir ("" for
   # mainnet, "regtest/" for regtest, ...). The in-progress ("today") per-day
   # archive is staged here too, right next to debug.log, so it's easy to find
@@ -98,10 +99,17 @@ in
             ${pkgs.gzip}/bin/gzip -c "$TMP" >> "$STAGED"
             rm -f "$TMP"
           '';
-          serviceConfig = {
+          serviceConfig = hardening.defaults (hardening.sandbox // hardening.offline) // {
             Type = "oneshot";
             User = config.services.bitcoind.mainnet.user;
             Group = config.services.bitcoind.mainnet.group;
+            ProtectHome = hardening.protectHomeFor config.services.bitcoind.mainnet.dataDir;
+            ReadWritePaths = [
+              config.services.bitcoind.mainnet.dataDir
+              CONSTANTS.DEBUG_LOGS_DIR
+            ];
+            # nginx serves the published logs
+            UMask = "0022";
           };
         };
 

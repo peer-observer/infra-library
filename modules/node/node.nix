@@ -11,6 +11,21 @@ let
   CONSTANTS = import ../constants.nix;
   baseOptions = (import ../base/base.nix { inherit config lib pkgs; }).options;
   NATS_PORT = 4222;
+  hardening = import ../hardening.nix { inherit lib; };
+
+  # Takes snapshots over RPC and writes them to the snapshot directories. It has
+  # no access to bitcoind's data directory.
+  RPC_SNAPSHOT_USER = "bitcoind-rpc-snapshot";
+
+  # A shell script that talks to bitcoind's RPC server and nothing else.
+  rpcClientSandbox = hardening.allowSanitizers config.peer-observer.node.bitcoind.package (
+    hardening.sandbox
+    // hardening.localhostOnly
+    // {
+      # bitcoin-cli fails without AF_UNIX, even when it connects over TCP
+      RestrictAddressFamilies = hardening.localhostOnly.RestrictAddressFamilies ++ [ "AF_UNIX" ];
+    }
+  );
 
   archiverCfg = config.peer-observer.node.peer-observer.tools.archiver;
 
@@ -153,7 +168,14 @@ in
 
       banlistScript = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
-        description = "A banlist script. Has access to the 'RPC_BAN_USER' and 'RPC_BAN_PW' env variables";
+        description = ''
+          A banlist script. Has access to the 'RPC_BAN_USER' and 'RPC_BAN_PW' env
+          variables. Runs as an unprivileged user in a sandbox, where it can
+          reach bitcoind's RPC server, but not the internet. To loosen this, set
+          the respective option in
+          `systemd.services.bitcoind-banlist.serviceConfig`, e.g.
+          `IPAddressAllow = "any"`.
+        '';
         default = null;
       };
 
@@ -372,7 +394,7 @@ in
 
     };
 
-    samply-continuous-profiling = lib.mkEnableOption "samply continuous CPU profiling of the bitcoind process. Writes one 24h-long, gzipped sample file per run to /data/profiling, restarting on exit. Runs as root to ptrace bitcoind.";
+    samply-continuous-profiling = lib.mkEnableOption "samply continuous CPU profiling of the bitcoind process. Writes one 24h-long, gzipped sample file per run to /data/profiling, restarting on exit. Runs as bitcoind's user with CAP_PERFMON.";
   };
 
   config = lib.mkIf (config.peer-observer.node.enable && !config.peer-observer.base.setup) {
@@ -783,23 +805,31 @@ in
 
             echo "Done"
           '';
-          serviceConfig = {
+          serviceConfig = hardening.defaults rpcClientSandbox // {
             # Not oneshot: waiting for bitcoind's warmup would otherwise hold up
             # boot and deploys.
             Type = "exec";
             Environment = "RPC_BAN_USER=ban RPC_BAN_PW=${CONSTANTS.BANLIST_RPC_PASSWORD}";
+            DynamicUser = true;
           };
         };
     systemd.tmpfiles.rules =
       optionals config.peer-observer.node.bitcoind.addrmanSnapshots.enable [
-        "d ${CONSTANTS.ADDRMAN_SNAPSHOTS_DIR} 775 ${config.services.bitcoind.mainnet.user} ${config.services.bitcoind.mainnet.group} -"
+        "d ${CONSTANTS.ADDRMAN_SNAPSHOTS_DIR} 755 ${RPC_SNAPSHOT_USER} ${RPC_SNAPSHOT_USER} -"
       ]
       ++ optionals config.peer-observer.node.bitcoind.peersDatSnapshots.enable [
         "d ${CONSTANTS.PEERS_DAT_SNAPSHOTS_DIR} 775 ${config.services.bitcoind.mainnet.user} ${config.services.bitcoind.mainnet.group} -"
       ]
       ++ optionals config.peer-observer.node.bitcoind.peerinfoSnapshots.enable [
-        "d ${CONSTANTS.PEERINFO_SNAPSHOTS_DIR} 775 ${config.services.bitcoind.mainnet.user} ${config.services.bitcoind.mainnet.group} -"
+        "d ${CONSTANTS.PEERINFO_SNAPSHOTS_DIR} 755 ${RPC_SNAPSHOT_USER} ${RPC_SNAPSHOT_USER} -"
       ];
+
+    users.users.${RPC_SNAPSHOT_USER} = {
+      isSystemUser = true;
+      group = RPC_SNAPSHOT_USER;
+      description = "Takes snapshots over the Bitcoin Core RPC interface";
+    };
+    users.groups.${RPC_SNAPSHOT_USER} = { };
 
     systemd.services."addrman-snapshot" =
       mkIf config.peer-observer.node.bitcoind.addrmanSnapshots.enable
@@ -822,8 +852,13 @@ in
               -mtime +${toString config.peer-observer.node.bitcoind.addrmanSnapshots.snapshotsToKeep} \
               -delete
           '';
-          serviceConfig = {
+          serviceConfig = hardening.defaults rpcClientSandbox // {
             Type = "oneshot";
+            User = RPC_SNAPSHOT_USER;
+            Group = RPC_SNAPSHOT_USER;
+            ReadWritePaths = [ CONSTANTS.ADDRMAN_SNAPSHOTS_DIR ];
+            # nginx serves the snapshots
+            UMask = "0022";
           };
         };
 
@@ -875,8 +910,15 @@ in
                   rm -f -- "$path"
                 done
           '';
-          serviceConfig = {
+          serviceConfig = hardening.defaults (hardening.sandbox // hardening.offline) // {
             Type = "oneshot";
+            # only bitcoind's user can read peers.dat
+            User = config.services.bitcoind.mainnet.user;
+            Group = config.services.bitcoind.mainnet.group;
+            ProtectHome = hardening.protectHomeFor config.services.bitcoind.mainnet.dataDir;
+            ReadWritePaths = [ CONSTANTS.PEERS_DAT_SNAPSHOTS_DIR ];
+            # nginx serves the snapshots
+            UMask = "0022";
           };
         };
 
@@ -919,8 +961,13 @@ in
                   rm -f -- "$path"
                 done
           '';
-          serviceConfig = {
+          serviceConfig = hardening.defaults rpcClientSandbox // {
             Type = "oneshot";
+            User = RPC_SNAPSHOT_USER;
+            Group = RPC_SNAPSHOT_USER;
+            ReadWritePaths = [ CONSTANTS.PEERINFO_SNAPSHOTS_DIR ];
+            # nginx serves the snapshots
+            UMask = "0022";
           };
         };
 
@@ -969,8 +1016,11 @@ in
           "prune ${lib.escapeShellArg (archiverName variant.suffix)} ${toString variant.cfg.maxArchiveSize}"
         ) enabledArchivers}
       '';
-      serviceConfig = {
+      serviceConfig = hardening.defaults (hardening.sandbox // hardening.offline) // {
         Type = "oneshot";
+        User = "peerobserver";
+        Group = "peerobserver";
+        ReadWritePaths = [ CONSTANTS.PEER_OBSERVER_ARCHIVES_DIR ];
       };
     };
 
